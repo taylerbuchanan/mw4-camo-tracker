@@ -1227,7 +1227,7 @@ const MASTERY = [
    Players' progress is stored separately in their browser, so it carries over. */
 const DATA_VERSION = 4;
 const CHANGES = {
-  4: 'New: sync your phone and computer. Tap "Sync devices" at the bottom.',
+  4: 'New: your progress can sync between your phone and computer.',
   3: 'Better layout on phones.',
   2: 'Skipping now follows Platinum: a weapon type is all or nothing below the Golds it needs.',
   1: 'All 35 launch weapons, with special camos for 25 of them.',
@@ -1249,7 +1249,7 @@ const SYNC_DB = 'https://mw4-camo-tracker-44998-default-rtdb.firebaseio.com';   
 const SYNC_KEY = 'mw4-sync-code';
 const LOCAL_ONLY = ['tab', 'open', 'seenVersion', 'updated'];   // what you are looking at stays per device
 const syncData = () => { const o = {}; Object.keys(S).forEach(k => { if (!LOCAL_ONLY.includes(k)) o[k] = S[k]; }); return JSON.stringify(o); };
-let syncCode = localStorage.getItem(SYNC_KEY) || '', syncLast = null, syncState = '', syncTimer = null, syncSent = '', syncReady = false;   // no uploads until this device has downloaded once
+let syncCode = localStorage.getItem(SYNC_KEY) || '', syncLast = null, syncState = '', syncTimer = null, syncSent = '', syncReady = false, syncJoining = false;   // no uploads until this device has downloaded once
 const syncUrl = () => SYNC_DB.replace(/\/$/, '') + '/sync/' + syncCode + '.json';
 const syncLink = () => location.origin + location.pathname + '?sync=' + syncCode;
 function syncPush(){
@@ -1269,6 +1269,18 @@ async function syncPull(first){
   try {
     const r = await fetch(syncUrl()); if (!r.ok) throw 0;
     const remote = await r.json();
+    if (syncJoining){   // first time this device opens the link: combine what it has with what is already saved, losing nothing
+      syncJoining = false;
+      if (remote && remote.data){
+        const R = JSON.parse(remote.data), prog = {...(R.prog || {})};
+        Object.entries(S.prog || {}).forEach(([k,v]) => { if (v > (prog[k] || 0)) prog[k] = v; });
+        const keep = {}; LOCAL_ONLY.forEach(k => keep[k] = S[k]);
+        S = {...fresh(), ...R, prog, pins:[...new Set([...(R.pins || []), ...(S.pins || [])])], ...keep};
+        rebuild(); render();
+      }
+      syncReady = true; syncSent = ''; S.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); syncPush();
+      syncLast = new Date(); syncState = 'ok'; syncBadge(); return;
+    }
     if (remote && remote.data && (remote.updated || 0) > (S.updated || 0)){
       const keep = {}; LOCAL_ONLY.forEach(k => keep[k] = S[k]);
       S = {...fresh(), ...JSON.parse(remote.data), ...keep, updated:remote.updated};
@@ -1306,7 +1318,7 @@ function syncClick(b){
 function syncStart(code){ syncCode = code; localStorage.setItem(SYNC_KEY, code); syncSent = ''; syncReady = true; syncBadge(); }
 // opening a sync link joins that code
 if (typeof location !== 'undefined') { const m = new URLSearchParams(location.search).get('sync');
-  if (m && /^[a-z0-9]{20,}$/.test(m)){ if (m !== syncCode){ syncCode = m; localStorage.setItem(SYNC_KEY, m); S.updated = 0; } history.replaceState(null, '', location.pathname); } }
+  if (m && /^[a-z0-9]{20,}$/.test(m)){ if (m !== syncCode){ syncCode = m; localStorage.setItem(SYNC_KEY, m); syncJoining = true; } history.replaceState(null, '', location.pathname); } }
 
 /* ----- weapons you add yourself (saved in this browser, and in backups) ----- */
 S.custom ||= []; S.edits ||= {}; S.skip ||= {}; S.planT ||= {}; S.skipType ||= {};
