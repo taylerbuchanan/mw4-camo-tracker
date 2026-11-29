@@ -422,7 +422,9 @@
   .updbar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;background:var(--panel);padding:12px 18px;margin-bottom:22px;border-left:4px solid var(--pink)}
   .updbar b{color:var(--pink)}
   .updbar .ghost{margin-left:auto}
-  footer{margin-top:40px;display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+  .synclink{display:flex;gap:10px;align-items:center}
+  .synclink input{flex:1;min-width:0;font-size:13px}
+  footer{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(140px);background:var(--text);color:var(--ink);padding:12px 20px;font-weight:700;z-index:40;transition:transform .25s}
   .toast.show{transform:translateX(-50%) translateY(0)}
   .confetti{position:fixed;width:8px;height:8px;pointer-events:none;z-index:50;animation:fall 1.1s steps(10) forwards}
@@ -500,6 +502,7 @@
     <button class="pbtn dark" id="exportBtn">Save backup</button>
     <button class="pbtn dark" id="importBtn">Load backup</button>
     <button class="pbtn dark" id="resetBtn">Reset progress</button>
+    <button class="pbtn dark" id="syncBtn" hidden>Sync devices</button>
     <input type="file" id="importFile" accept=".json" hidden>
   </footer>
 </div>
@@ -1222,8 +1225,9 @@ const MASTERY = [
 /* ================= UPDATES =================
    Bump DATA_VERSION and add a line to CHANGES whenever new challenges are added.
    Players' progress is stored separately in their browser, so it carries over. */
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 const CHANGES = {
+  4: 'New: sync your phone and computer. Tap "Sync devices" at the bottom.',
   3: 'Better layout on phones.',
   2: 'Skipping now follows Platinum: a weapon type is all or nothing below the Golds it needs.',
   1: 'All 35 launch weapons, with special camos for 25 of them.',
@@ -1236,7 +1240,73 @@ const fresh = () => ({tab:'home', open:null, pins:[], prog:{}, need:null, platNe
 let S;
 try { S = {...fresh(), ...JSON.parse(localStorage.getItem(KEY))}; } catch(e){ S = fresh(); }
 S.need = null; S.platNeed = {}; S.opt ||= {}; S.min ||= {}; S.gmin ||= {}; delete S.track; delete S.showMastery;   // the needed numbers come from RULES now
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); syncPush(); };
+
+/* ================= SYNC BETWEEN DEVICES =================
+   Progress is copied to a small online database under a random sync code.
+   Every device that opens the sync link uses the same code and stays in step (newest change wins). */
+const SYNC_DB = 'https://mw4-camo-tracker-44998-default-rtdb.firebaseio.com';   // Firebase Realtime Database URL, e.g. https://xxxx-default-rtdb.firebaseio.com
+const SYNC_KEY = 'mw4-sync-code';
+const LOCAL_ONLY = ['tab', 'open', 'seenVersion', 'updated'];   // what you are looking at stays per device
+const syncData = () => { const o = {}; Object.keys(S).forEach(k => { if (!LOCAL_ONLY.includes(k)) o[k] = S[k]; }); return JSON.stringify(o); };
+let syncCode = localStorage.getItem(SYNC_KEY) || '', syncLast = null, syncState = '', syncTimer = null, syncSent = '', syncReady = false;   // no uploads until this device has downloaded once
+const syncUrl = () => SYNC_DB.replace(/\/$/, '') + '/sync/' + syncCode + '.json';
+const syncLink = () => location.origin + location.pathname + '?sync=' + syncCode;
+function syncPush(){
+  if (!SYNC_DB || !syncCode || !syncReady) return;
+  const data = syncData(); if (data === syncSent) return;
+  S.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(S));
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    try { const r = await fetch(syncUrl(), {method:'PUT', body:JSON.stringify({updated:S.updated, data})});
+      if (!r.ok) throw 0; syncSent = data; syncLast = new Date(); syncState = 'ok'; }
+    catch { syncState = 'error'; }
+    syncBadge();
+  }, 1200);
+}
+async function syncPull(first){
+  if (!SYNC_DB || !syncCode) return;
+  try {
+    const r = await fetch(syncUrl()); if (!r.ok) throw 0;
+    const remote = await r.json();
+    if (remote && remote.data && (remote.updated || 0) > (S.updated || 0)){
+      const keep = {}; LOCAL_ONLY.forEach(k => keep[k] = S[k]);
+      S = {...fresh(), ...JSON.parse(remote.data), ...keep, updated:remote.updated};
+      syncSent = remote.data; localStorage.setItem(KEY, JSON.stringify(S)); rebuild(); render();
+      if (!first) toast('Synced from your other device');
+    } else if (!remote || (S.updated || 0) > (remote.updated || 0)) { syncSent = ''; syncReady = true; syncPush(); }
+    else syncSent = remote.data;
+    syncLast = new Date(); syncState = 'ok'; syncReady = true;
+  } catch { syncState = 'error'; }
+  syncBadge();
+}
+function syncBadge(){ const b = document.getElementById('syncBtn'); if (!b) return;
+  b.textContent = !syncCode ? 'Sync devices' : syncState === 'error' ? 'Sync: offline' : 'Synced ✓'; }
+function syncPanel(){
+  const old = document.getElementById('syncPanel'); if (old){ old.remove(); return; }
+  const d = document.createElement('section'); d.id = 'syncPanel'; d.className = 'panel px';
+  d.innerHTML = !syncCode ? `<div class="ptitle">SYNC YOUR DEVICES</div>
+      <p class="soft small" style="margin-bottom:14px">Keep your phone and computer in step. Turn it on here, then open the link it gives you on your other device.</p>
+      <button class="pbtn" data-syncon>Turn on sync</button>`
+    : `<div class="ptitle">SYNC YOUR DEVICES</div>
+      <p class="soft small" style="margin-bottom:10px">Open this link on your other device (or bookmark it there). Anyone with it can see and change your progress, so only share it with yourself.</p>
+      <div class="synclink"><input readonly value="${esc(syncLink())}"><button class="pbtn" data-synccopy>Copy</button></div>
+      <p class="soft small" style="margin:12px 0">${syncState === 'error' ? 'Could not reach the sync server. Your progress is still saved here and will sync when it can.' : syncLast ? 'Last synced ' + syncLast.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) : 'Syncing…'}</p>
+      <button class="ghost" data-syncoff>turn off sync on this device</button>`;
+  document.querySelector('footer').before(d); d.scrollIntoView({block:'center'});
+}
+function syncClick(b){
+    if (b.dataset.syncon !== undefined){ const a = new Uint8Array(16); crypto.getRandomValues(a);
+      syncStart(Array.from(a, x => x.toString(36).padStart(2,'0')).join('').slice(0,24)); syncSent = ''; syncPush(); syncPanel(); syncPanel(); }
+    else if (b.dataset.synccopy !== undefined){ navigator.clipboard?.writeText(syncLink()); toast('Link copied'); }
+    else if (b.dataset.syncoff !== undefined){ if (confirm('Stop syncing this device? Your progress stays here.')){ syncCode = ''; localStorage.removeItem(SYNC_KEY); syncBadge(); syncPanel(); } }
+    else return false;
+  return true;
+}
+function syncStart(code){ syncCode = code; localStorage.setItem(SYNC_KEY, code); syncSent = ''; syncReady = true; syncBadge(); }
+// opening a sync link joins that code
+if (typeof location !== 'undefined') { const m = new URLSearchParams(location.search).get('sync');
+  if (m && /^[a-z0-9]{20,}$/.test(m)){ if (m !== syncCode){ syncCode = m; localStorage.setItem(SYNC_KEY, m); S.updated = 0; } history.replaceState(null, '', location.pathname); } }
 
 /* ----- weapons you add yourself (saved in this browser, and in backups) ----- */
 S.custom ||= []; S.edits ||= {}; S.skip ||= {}; S.planT ||= {}; S.skipType ||= {};
@@ -1604,6 +1674,7 @@ function setProg(k, v, ev){
 }
 document.addEventListener('click', e => {
   const el = e.target.closest('button'); if (!el) return;
+  if (SYNC_DB && el.dataset && syncClick(el)) return;
   const d = el.dataset;
   if (d.tab){ S.tab = d.tab; gunForm = null; save(); render(); scrollTo(0,0); }
   else if (d.toggle !== undefined){ const n = WEAPONS[+d.toggle].name; S.open = S.open === n ? null : n; save(); render(); }
@@ -1664,6 +1735,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input[type=number]')) e.target.blur(); });
 
+if (SYNC_DB){ $('syncBtn').hidden = false; $('syncBtn').onclick = syncPanel; syncBadge();
+  if (syncCode) syncPull(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(false); });
+
+}
 $('exportBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
