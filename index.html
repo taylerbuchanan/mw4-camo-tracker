@@ -1163,22 +1163,23 @@ const MASTERY = [
 /* ================= UPDATES =================
    Bump DATA_VERSION and add a line to CHANGES whenever new challenges are added.
    Players' progress is stored separately in their browser, so it carries over. */
-const DATA_VERSION = 1;
+const DATA_VERSION = 2;
 const CHANGES = {
+  2: 'Skipping now follows Platinum: a weapon type is all or nothing below the Golds it needs.',
   1: 'All 35 launch weapons, with special camos for 25 of them.',
 };
 
 /* ================= STATE ================= */
 const KEY = 'mw4-camo-tracker-v2';
 localStorage.removeItem('mw4-camo-tracker-v1');
-const fresh = () => ({tab:'home', open:null, pins:[], prog:{}, need:null, platNeed:{}, opt:{}, min:{}, gmin:{}, custom:[], plv:{}, cpin:{}, spmin:{}, edits:{}, skip:{}, planT:{}});
+const fresh = () => ({tab:'home', open:null, pins:[], prog:{}, need:null, platNeed:{}, opt:{}, min:{}, gmin:{}, custom:[], plv:{}, cpin:{}, spmin:{}, edits:{}, skip:{}, planT:{}, skipType:{}});
 let S;
 try { S = {...fresh(), ...JSON.parse(localStorage.getItem(KEY))}; } catch(e){ S = fresh(); }
 S.need = null; S.platNeed = {}; S.opt ||= {}; S.min ||= {}; S.gmin ||= {}; delete S.track; delete S.showMastery;   // the needed numbers come from RULES now
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
 /* ----- weapons you add yourself (saved in this browser, and in backups) ----- */
-S.custom ||= []; S.edits ||= {}; S.skip ||= {}; S.planT ||= {};
+S.custom ||= []; S.edits ||= {}; S.skip ||= {}; S.planT ||= {}; S.skipType ||= {};
 WEAPONS.forEach(w => { if (!w.camos.some(c => c.stage === 'special')){
   const at = w.camos.map(c => c.stage).lastIndexOf('military') + 1;
   w.camos.splice(at, 0, ...[1,2,3].map(n => ({stage:'special', name:'Special '+n, key:'Special '+n, text:''}))); } });
@@ -1255,11 +1256,13 @@ const masteryOpen = () => WEAPONS.length > 0 && doneCount() >= masteryNeed();
 // if you skip guns and the plan falls short of what Divergence needs, spare guns in other types are added (ARs first).
 function plan(){
   const t = {}, cap = {}, manual = Object.keys(S.planT).length > 0;
-  CLASSES.forEach(c => { cap[c.id] = inCls(c.id).filter(w => !S.skip[w.name]).length;
-    t[c.id] = Math.min(S.planT[c.id] ?? Math.min(platNeed(c.id), cap[c.id]), cap[c.id]); });
+  CLASSES.forEach(c => { const left = inCls(c.id).filter(w => !S.skip[w.name]).length, need = platNeed(c.id);
+    cap[c.id] = S.skipType[c.id] || left < need ? 0 : left;            // too few guns left for Platinum: the whole type is out
+    const want = S.planT[c.id] ?? need;
+    t[c.id] = !cap[c.id] || want === 0 ? 0 : Math.max(need, Math.min(want, cap[c.id])); });
   const sum = () => Object.values(t).reduce((a,b) => a+b, 0);
   if (!manual){ let short = Math.max(0, masteryNeed() - sum());   // you have not set numbers yourself: top up automatically
-    CLASSES.forEach(c => { const add = Math.min(short, cap[c.id] - t[c.id]); t[c.id] += add; short -= add; }); }
+    CLASSES.forEach(c => { if (!t[c.id]) return; const add = Math.min(short, cap[c.id] - t[c.id]); t[c.id] += add; short -= add; }); }
   return {t, cap, manual, total:sum(), short:Math.max(0, masteryNeed() - sum()), over:Math.max(0, sum() - masteryNeed())};
 }
 let planEdit = false;   // true while the "change my plan" controls are showing on the tracker
@@ -1409,9 +1412,9 @@ function renderHome(){
   const cell = (have, need) => `<td class="${need > 0 && have >= need ? 'ok' : ''}"><b>${have}</b> / ${need}<small>${pct(have,need)}%</small></td>`;
   const P = plan(), goldT = id => P.t[id];   // every gun you take to Platinum needs Gold first
   const rows = CLASSES.filter(c => inCls(c.id).length).map(c => { const n = inCls(c.id).length, t = P.t[c.id], extra = t - Math.min(platNeed(c.id), P.cap[c.id]), skipped = n - P.cap[c.id];
-    const note = [extra > 0 ? `+${extra} extra` : '', skipped ? `skipping ${skipped}` : ''].filter(Boolean).join(' · ');
+    const note = !P.cap[c.id] ? 'skipping this type' : [extra > 0 ? `+${extra} extra` : '', skipped ? `skipping ${skipped}` : ''].filter(Boolean).join(' · ');
     const ctl = `<span class="planctl"><button data-plan="${c.id}" data-val="-1">-1</button><b>${t}</b><button data-plan="${c.id}" data-val="1">+1</button><span>of ${P.cap[c.id]} guns</span><button class="ghost" data-plan="${c.id}" data-val="zero">${t ? 'skip this type' : ''}</button></span>`;
-    return `<tr class="${t ? '' : 'off'}"><th><button class="ghost" data-tab="${c.id}">${c.name}</button>${planEdit ? ctl : note || !t ? `<span class="trknote">${t ? note : 'not doing this type'}</span>` : ''}</th>${cell(goldCount(c.id), goldT(c.id))}${cell(clsCount(c.id,'plat'), t)}${cell(clsCount(c.id,'hb'), t)}</tr>`; }).join('');
+    return `<tr class="${t ? '' : 'off'}"><th><button class="ghost" data-tab="${c.id}">${c.name}</button>${planEdit ? ctl : note || !t ? `<span class="trknote">${t ? note : (note || 'not doing this type')}</span>` : ''}</th>${cell(goldCount(c.id), goldT(c.id))}${cell(clsCount(c.id,'plat'), t)}${cell(clsCount(c.id,'hb'), t)}</tr>`; }).join('');
   const hbRows = CLASSES.filter(c => inCls(c.id).length).map(c => { const h = clsCount(c.id,'hb'), n = inCls(c.id).length;
     return `<div class="${h>=n?'ok':''}"><span>${c.name}</span><span><b>${h}</b> / ${n}<small>${pct(h,n)}%</small></span></div>`; }).join('');
   const tiles = !M ? `<section class="panel px"><p class="empty">No weapons added yet. Send the guns and their challenges to Claude and they'll show up here.</p></section>` : `
@@ -1468,7 +1471,10 @@ function renderClass(id){
             <span class="pc">${wPct(w)}%</span><span>${open?'▲':'▼'}</span>
           </button>
         </div>
-        ${open ? `<div class="wbody"><div class="custbar">${w.custom ? '<span class="soft small">You added this weapon.</span>' : ''}<button class="ghost" data-skipgun="${wi}">${S.skip[w.name] ? 'stop skipping this gun' : 'skip this gun'}</button><button class="ghost" data-editgun="${wi}">edit challenges</button>${w.custom ? `<button class="ghost" data-delgun="${wi}">delete weapon</button>` : ''}</div>${weaponBody(w,wi)}</div>` : ''}
+        ${open ? `<div class="wbody"><div class="custbar">${w.custom ? '<span class="soft small">You added this weapon.</span>' : ''}${S.skipType[w.cls] ? `<button class="ghost" data-skiptype="${w.cls}">stop skipping ${cls(w.cls).name}</button>`
+  : S.skip[w.name] ? `<button class="ghost" data-skipgun="${wi}">stop skipping this gun</button>`
+  : inCls(w.cls).filter(x => !S.skip[x.name]).length > platNeed(w.cls) ? `<button class="ghost" data-skipgun="${wi}">skip this gun</button>`
+  : `<button class="ghost" data-skiptype="${w.cls}" title="Platinum needs Gold on ${platNeed(w.cls)} ${cls(w.cls).name}, so you can't leave just this one out">skip all ${cls(w.cls).name}</button>`}<button class="ghost" data-editgun="${wi}">edit challenges</button>${w.custom ? `<button class="ghost" data-delgun="${wi}">delete weapon</button>` : ''}</div>${weaponBody(w,wi)}</div>` : ''}
       </div>`; }).join('')}`;
   $('view').innerHTML += gunForm && gunForm.cls === id ? gunFormHTML()
     : `<div style="text-align:center;margin-top:8px"><button class="pbtn dark" data-addgun="${id}">+ Add a weapon</button></div>`;
@@ -1573,7 +1579,16 @@ document.addEventListener('click', e => {
   else if (d.planreset !== undefined){ S.planT = {}; save(); render(); }
   else if (d.plan){ const P = plan();
     if (!P.manual) CLASSES.forEach(c => S.planT[c.id] = P.t[c.id]);   // start from what is on screen
-    S.planT[d.plan] = d.val === 'zero' ? 0 : Math.max(0, Math.min(P.cap[d.plan], P.t[d.plan] + (+d.val))); save(); render(); }
+    const need = platNeed(d.plan), cur = P.t[d.plan], left = inCls(d.plan).filter(w => !S.skip[w.name]).length;
+    let v = d.val === 'zero' ? 0 : cur + (+d.val);
+    if (v > 0 && v < need) v = d.val === '1' ? need : 0;          // a type is all or nothing below its Platinum number
+    if (v > left) v = left; if (v > 0 && left < need) v = 0;
+    if (v > 0) delete S.skipType[d.plan];
+    S.planT[d.plan] = v; save(); render(); }
+  else if (d.skiptype){ const id = d.skiptype, on = !S.skipType[id];
+    if (on) S.skipType[id] = true; else { delete S.skipType[id]; inCls(id).forEach(w => delete S.skip[w.name]); }
+    if (S.planT[id] !== undefined) S.planT[id] = on ? 0 : platNeed(id);
+    toast(on ? `Skipping all ${cls(id).name}. The tracker on home has been updated` : `${cls(id).name} are back in your plan`); save(); render(); }
   else if (d.skipgun !== undefined){ const n = WEAPONS[+d.skipgun].name; S.skip[n] = !S.skip[n]; if (!S.skip[n]) delete S.skip[n];
     toast(S.skip[n] ? `Skipping ${n}. The tracker on home has been updated` : `${n} is back in your plan`); save(); render(); }
   else if (d.min){ S.min[d.min] = !S.min[d.min]; save(); render(); }
