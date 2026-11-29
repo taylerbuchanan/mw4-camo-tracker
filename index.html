@@ -1225,8 +1225,9 @@ const MASTERY = [
 /* ================= UPDATES =================
    Bump DATA_VERSION and add a line to CHANGES whenever new challenges are added.
    Players' progress is stored separately in their browser, so it carries over. */
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 const CHANGES = {
+  5: 'Added a +1 button to pinned challenges on the home screen.',
   4: 'New: your progress can sync between your phone and computer.',
   3: 'Better layout on phones.',
   2: 'Skipping now follows Platinum: a weapon type is all or nothing below the Golds it needs.',
@@ -1531,7 +1532,7 @@ function render(){
 
 const OPTLABEL = {prestige:'PRESTIGE', mastery:'MODE MASTERY'};
 const MODE_MASTERY = ['Mercurial Drift','Polyatomic Reforged','Orion Reforged'];
-const mini = (k, p, t) => `<div class="mini"><input type="number" min="0" value="${p}" data-input="${k}" title="Type how many you have"><span class="of">/ ${t.toLocaleString()}</span><button class="tickbox" data-set="${k}" data-val="${t}" title="Mark done"></button></div>`;
+const mini = (k, p, t) => `<div class="mini"><input type="number" min="0" value="${p}" data-input="${k}" title="Type how many you have"><span class="of">/ ${t.toLocaleString()}</span><button class="step" data-add="${k}" data-val="1">+1</button><button class="tickbox" data-set="${k}" data-val="${t}" title="Mark done"></button></div>`;
 // on the gun itself: -1 / +1 / +5 around the number (the tick box is on the camo square)
 const full = (k, p, t) => `<div class="mini"><button class="step" data-add="${k}" data-val="-1">-1</button><input type="number" min="0" value="${p}" data-input="${k}" title="Type how many you have"><span class="of">/ ${t.toLocaleString()}</span><button class="step" data-add="${k}" data-val="1">+1</button><button class="step" data-add="${k}" data-val="5">+5</button></div>`;
 function nextBlock(w, wi, list, label, doneText){
