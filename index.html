@@ -428,6 +428,65 @@
   .confetti{position:fixed;width:8px;height:8px;pointer-events:none;z-index:50;animation:fall 1.1s steps(10) forwards}
   @keyframes fall{to{transform:translate(var(--dx),var(--dy));opacity:0}}
   @media (max-width:640px){.wname .nx{display:none}}
+  .sm{display:none}
+  @media (max-width:600px){
+    .lg{display:none}.sm{display:inline}
+    .wrap{padding:16px 12px 40px}
+    header{margin-bottom:14px}
+    header h1{font-size:19px}
+    /* weapon-type tabs: one swipeable row */
+    .tabs{flex-wrap:nowrap;overflow-x:auto;gap:10px;margin:0 -12px 20px;padding:4px 12px 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .tabs::-webkit-scrollbar{display:none}
+    .tabs .pbtn{flex:none;font-size:14px;padding:6px 12px}
+    .panel{padding:14px 14px;margin-bottom:20px}
+    .ptitle{font-size:13px}
+    /* divergence */
+    .divbox{grid-template-columns:auto 1fr;gap:6px 12px}
+    .divbox .ptitle{font-size:18px;grid-column:1/-1}
+    .divbox .ptitle .medal{width:40px;height:40px;margin-right:10px}
+    .divsub{flex-basis:100%;margin:4px 0 0;font-size:13px}
+    .divbox .tnum{grid-column:1/-1;font-size:34px;white-space:nowrap}
+    .divbox .tnum span{font-size:18px}
+    .tpct{font-size:15px !important;margin-left:10px}
+    /* tracker */
+    .trk th,.trk td{padding:8px 3px;font-size:13px}
+    .trk th .ghost{font-size:14px}
+    .trk td b{font-size:16px}
+    .trk small{display:none}
+    .trk tr:first-child th{font-size:12px;vertical-align:bottom}
+    .trk tr:first-child th .medal{display:block;margin:0 auto 4px;width:22px;height:22px}
+    .trknote{font-size:11px}
+    .planctl{flex-wrap:wrap}
+    .planbar{margin-top:12px}
+    /* working on */
+    .pins{grid-template-columns:1fr}
+    .pincard{padding:12px}
+    .pinhead .gun{width:64px;height:20px}
+    .pinhead h3{font-size:16px}
+    .pinlinks{margin-left:0;width:100%}
+    .nextitem .medal{width:26px;height:26px}
+    /* weapon list */
+    .clshead h2{font-size:20px}
+    .pin{width:40px;font-size:16px}
+    .wname{padding:10px 10px;gap:8px}
+    .wname .gun{width:58px;height:18px}
+    .wname .medal{width:18px;height:18px}
+    .wname .nm{font-size:15px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .wname .pc{font-size:13px}
+    .wbody{padding:4px 10px 14px}
+    .custbar{justify-content:flex-start;gap:6px 12px}
+    .gbox{padding:2px 10px 10px}
+    .gtitle{font-size:12px;gap:8px}
+    .gbtns{gap:8px}
+    .gbtns .ghost{font-size:12px}
+    .optpin{font-size:12px;padding:3px 8px}
+    .milgrid{grid-template-columns:repeat(4,1fr);gap:12px 8px;justify-content:stretch}
+    .sptile .miltile{width:84px}
+    .mini input{width:42px}
+    .frow .fl:not(.grow){width:calc(50% - 10px)}
+    footer{gap:10px}
+    footer .pbtn{font-size:14px;padding:6px 12px}
+  }
 </style>
 </head>
 <body>
@@ -1163,8 +1222,9 @@ const MASTERY = [
 /* ================= UPDATES =================
    Bump DATA_VERSION and add a line to CHANGES whenever new challenges are added.
    Players' progress is stored separately in their browser, so it carries over. */
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 const CHANGES = {
+  3: 'Better layout on phones.',
   2: 'Skipping now follows Platinum: a weapon type is all or nothing below the Golds it needs.',
   1: 'All 35 launch weapons, with special camos for 25 of them.',
 };
@@ -1402,6 +1462,7 @@ function nextBlock(w, wi, list, label, doneText){
 }
 const minBtn = id => `<button class="minbtn" data-min="${id}" title="${S.min[id]?'Show this section':'Minimize this section'}">${S.min[id]?'▼':'▲'}</button>`;
 const sec = (id, title, body) => `<section class="panel px ${S.min[id]?'min':''}"><div class="ptitle shead"><span>${title}</span>${minBtn(id)}</div>${S.min[id] ? '' : body}</section>`;
+const SHORT = {ar:'ARs', mr:'Marksman', sr:'Snipers', la:'Launchers'};
 function renderHome(){
   const M = WEAPONS.length, N = masteryNeed(), X = doneCount(), spare = M - N;
   const ms = milestones();
@@ -1414,7 +1475,7 @@ function renderHome(){
   const rows = CLASSES.filter(c => inCls(c.id).length).map(c => { const n = inCls(c.id).length, t = P.t[c.id], extra = t - Math.min(platNeed(c.id), P.cap[c.id]), skipped = n - P.cap[c.id];
     const note = !P.cap[c.id] ? 'skipping this type' : [extra > 0 ? `+${extra} extra` : '', skipped ? `skipping ${skipped}` : ''].filter(Boolean).join(' · ');
     const ctl = `<span class="planctl"><button data-plan="${c.id}" data-val="-1">-1</button><b>${t}</b><button data-plan="${c.id}" data-val="1">+1</button><span>of ${P.cap[c.id]} guns</span><button class="ghost" data-plan="${c.id}" data-val="zero">${t ? 'skip this type' : ''}</button></span>`;
-    return `<tr class="${t ? '' : 'off'}"><th><button class="ghost" data-tab="${c.id}">${c.name}</button>${planEdit ? ctl : note || !t ? `<span class="trknote">${t ? note : (note || 'not doing this type')}</span>` : ''}</th>${cell(goldCount(c.id), goldT(c.id))}${cell(clsCount(c.id,'plat'), t)}${cell(clsCount(c.id,'hb'), t)}</tr>`; }).join('');
+    return `<tr class="${t ? '' : 'off'}"><th><button class="ghost" data-tab="${c.id}"><span class="lg">${c.name}</span><span class="sm">${SHORT[c.id] || c.name}</span></button>${planEdit ? ctl : note || !t ? `<span class="trknote">${t ? note : (note || 'not doing this type')}</span>` : ''}</th>${cell(goldCount(c.id), goldT(c.id))}${cell(clsCount(c.id,'plat'), t)}${cell(clsCount(c.id,'hb'), t)}</tr>`; }).join('');
   const hbRows = CLASSES.filter(c => inCls(c.id).length).map(c => { const h = clsCount(c.id,'hb'), n = inCls(c.id).length;
     return `<div class="${h>=n?'ok':''}"><span>${c.name}</span><span><b>${h}</b> / ${n}<small>${pct(h,n)}%</small></span></div>`; }).join('');
   const tiles = !M ? `<section class="panel px"><p class="empty">No weapons added yet. Send the guns and their challenges to Claude and they'll show up here.</p></section>` : `
@@ -1424,7 +1485,7 @@ function renderHome(){
     </section>
     <section class="panel px ${S.min.trk?'min':''}"><div class="ptitle shead"><span>TRACKER</span>${minBtn('trk')}</div>${S.min.trk ? '' : `
       <table class="trk">
-        <tr><td></td><th><span class="medal gold"></span>Gold</th><th><span class="medal plat"></span>Platinum</th><th><span class="medal hb"></span>Harmonic Break</th>${optOn.map(o => `<th><span class="medal i-${o === 'prestige' ? 'pyroclast-cascade' : 'orion-reforged'}"></span>${OPTNAME[o]}</th>`).join('')}</tr>
+        <tr><td></td><th><span class="medal gold"></span>Gold</th><th><span class="medal plat"></span><span class="lg">Platinum</span><span class="sm">Plat</span></th><th><span class="medal hb"></span><span class="lg">Harmonic Break</span><span class="sm">HB</span></th>${optOn.map(o => `<th><span class="medal i-${o === 'prestige' ? 'pyroclast-cascade' : 'orion-reforged'}"></span>${OPTNAME[o]}</th>`).join('')}</tr>
         ${rows}
         <tr class="tot"><th>Total</th>${cell(WEAPONS.filter(w => stDone(w,'gold')).length, CLASSES.reduce((a,c) => a + goldT(c.id), 0))}${cell(platCount(), P.total)}${cell(X, P.total)}</tr>
       </table>
